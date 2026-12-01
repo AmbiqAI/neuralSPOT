@@ -145,23 +145,26 @@ int ns_is_camera_capturing();
  * use this to find it
  * @param bufLen Buffer size in bytes
  * @return uint32_t Number of valid bytes in camBuf after trailing zero padding is removed. The
- * image is camBuf[*buffer_offset .. return - 1]. Returns 0 and reads nothing into camBuf if the
- * camera FIFO length is 0 or the FIFO length plus *buffer_offset exceeds bufLen.
+ * image is camBuf[*buffer_offset .. return - 1]. Returns 0 and reads nothing into camBuf if no
+ * captured frame is available, or if the camera FIFO length is 0 or the FIFO length plus
+ * *buffer_offset exceeds bufLen.
  */
 uint32_t ns_transfer_picture(
     ns_camera_config_t *cfg, uint8_t *camBuf, uint32_t *buffer_offset, uint32_t bufLen);
 
 /**
  * @brief Start a DMA read of the camera buffer
+ * NOTE: Waits for an in-flight shutter-button capture before starting.
  *
  * @param cfg
  * @param camBuf Buffer to store image
  * @param buffer_offset Returned value of buffer offset, always set
  * @param bufLen Length of buffer in bytes
  * @return uint32_t Number of bytes the DMA will write to camBuf. Once dmaCompleteCb fires, the
- * image is camBuf[*buffer_offset .. return - 1]. Returns 0 if the camera FIFO length is 0 or
- * does not match the captured length, or if the FIFO length plus *buffer_offset exceeds bufLen.
- * On 0, no DMA is started and dmaCompleteCb will not be called for this frame.
+ * image is camBuf[*buffer_offset .. return - 1]. Returns 0 if no captured frame is available,
+ * if the camera FIFO length is 0 or does not match the captured length, or if the FIFO length
+ * plus *buffer_offset exceeds bufLen. On 0, no DMA is started and dmaCompleteCb will not be
+ * called for this frame.
  */
 uint32_t ns_start_dma_read(
     ns_camera_config_t *cfg, uint8_t *camBuf, uint32_t *buffer_offset, uint32_t bufLen);

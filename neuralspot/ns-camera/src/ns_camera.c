@@ -30,7 +30,7 @@ jpeg_decoder_context_t jpegCtx = {};
 ArducamCamera camera; // Arducam driver assumes this is a global, so :shrug:
 ns_spi_config_t *spiHandle = NULL;
 ns_camera_config_t ns_camera_config;
-bool nsCameraPictureBeingTaken = false;
+volatile bool nsCameraPictureBeingTaken = false; // Cleared by the capture-poll timer ISR
 
 // Some Arducam functions are re-written in this file, make aliases of registers
 #define ARDU_BURST_FIFO_READ 0x3C    // Burst FIFO read operation
@@ -101,12 +101,13 @@ void ns_camera_check_picture_completion(ns_timer_config_t *timer) {
     camera.receivedLength = cameraReadFifoLength(&camera);
     camera.totalLength = camera.receivedLength;
     camera.burstFirstFlag = 0;
+    // Clear before the callback so a transfer started from inside it does not wait on this flag
+    nsCameraPictureBeingTaken = false;
 
     if (ns_camera_config.pictureTakenCb) {
         // ns_lp_printf("Calling picture taken CB\n");
         ns_camera_config.pictureTakenCb(&ns_camera_config);
     }
-    nsCameraPictureBeingTaken = false;
 }
 
 ns_timer_config_t timerCfg = {
@@ -309,6 +310,22 @@ void ns_camera_adjust_settings(int8_t contrast, int8_t brightness, int8_t ev) {
     setEV(&camera, (CAM_EV_LEVEL)ns_mapCameraValuesToArducamScale(ev));
 }
 
+/**
+ * @brief Wait for an in-flight shutter-button capture to finish
+ *
+ * Waits on nsCameraPictureBeingTaken rather than on receivedLength, because a capture that
+ * completes with an empty FIFO leaves receivedLength at 0 and would otherwise wait forever.
+ *
+ * @return true if a captured frame is waiting to be read, false if the frame was empty or has
+ * already been read
+ */
+static bool ns_camera_wait_for_frame(void) {
+    while (nsCameraPictureBeingTaken) {
+        ns_delay_us(10000);
+    }
+    return camera.receivedLength != 0;
+}
+
 uint32_t ns_start_dma_read(
     ns_camera_config_t *cfg, uint8_t *camBuf, uint32_t *buffer_offset, uint32_t bufLen) {
     if (cfg->imagePixFmt == NS_CAM_IMAGE_PIX_FMT_JPEG) {
@@ -317,10 +334,8 @@ uint32_t ns_start_dma_read(
         *buffer_offset = 0;
     }
 
-    // Wait for capture to complete
-    while (ns_is_camera_capturing()) {
-        ns_delay_us(10000);
-        ns_lp_printf("Waiting for camera capture\n"); // should never be here
+    if (!ns_camera_wait_for_frame()) {
+        return 0;
     }
 
     // Get FIFO length
@@ -353,13 +368,6 @@ uint32_t ns_start_dma_read(
 
 uint32_t ns_transfer_picture(
     ns_camera_config_t *cfg, uint8_t *camBuf, uint32_t *buffer_offset, uint32_t bufLen) {
-    /**
-     * @brief Transfer captured frame over SPI to local buffer
-     * NOTE: This routine is blocking and will wait for inflight capture.
-     * @param camBuf Camera buffer to store frame
-     * @param bufLen Buffer size
-     * @return uint32_t
-     */
     uint32_t length;
     if (cfg->imagePixFmt == NS_CAM_IMAGE_PIX_FMT_JPEG) {
         *buffer_offset = 1;
@@ -367,9 +375,8 @@ uint32_t ns_transfer_picture(
         *buffer_offset = 0;
     }
 
-    // Wait for capture to complete
-    while (ns_is_camera_capturing()) {
-        ns_delay_us(10000);
+    if (!ns_camera_wait_for_frame()) {
+        return 0;
     }
 
     // Get FIFO length; it is reported by the device and is untrusted. The FIFO length is

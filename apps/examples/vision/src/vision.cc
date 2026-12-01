@@ -187,12 +187,12 @@ static uint32_t start_jpg_dma() {
 /**
  * @brief Sends the image to the WebUSB client in chunks
  *
- * @param camLength Total length of the image
- * @param buff Buffer containing the image
+ * @param camLength Number of valid bytes in buff, counted from buff[0]
+ * @param buff Buffer containing the image, starting at buff[bufferOffset]
  */
 static void render_image(uint32_t camLength, uint8_t *buff) {
     // Max WebUSB xfer is 512, so we have to chunk anything bigger
-    int remaining = camLength;
+    int remaining = camLength > bufferOffset ? camLength - bufferOffset : 0;
     int offset = bufferOffset;
     // ns_lp_printf("Sending image of length %d\n", camLength);
 
@@ -336,18 +336,23 @@ int main(void) {
         if (pictureTaken) {
             // ns_lp_printf("Picture taken\n");
             tic();
+            pictureTaken = false;
 #ifdef JPG_MODE
             buffer_length = start_jpg_dma();
-            if (buffer_length > JPG_BUFF_SIZE) {
-                // We set the jpg buff size to less than the absolute max assuming jpg
-                // will be smaller than that. If it's not, we have a problem.
-                ns_lp_printf("JPG Bigger than expected: %d\n", buffer_length);
+            if (buffer_length == 0) {
+                // No DMA was started, so dmaComplete will never fire for this frame. The jpg
+                // buff size is less than the absolute max, so an oversized jpg lands here too.
+                ns_lp_printf("Camera frame empty or bigger than buffer, skipping\n");
+                press_jpg_shutter_button(&camera_config);
             }
 #else
             buffer_length = start_rgb_dma();
+            if (buffer_length == 0) {
+                // No DMA was started, so dmaComplete will never fire for this frame
+                ns_lp_printf("Camera frame empty or bigger than buffer, skipping\n");
+                press_rgb_shutter_button(&camera_config);
+            }
 #endif
-
-            pictureTaken = false;
         }
         if (dmaComplete) {
 // ns_lp_printf("DMA Complete %d\n", toc());

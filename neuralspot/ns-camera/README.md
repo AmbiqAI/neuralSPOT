@@ -51,21 +51,28 @@ int main(void) {
     ns_start_camera(&camera_config);
     ns_delay_us(10000);
 
-    // Start image capture
-    press_jpg_shutter_button(&camera_config);
-    while (pictureTaken == false) {
-        // wait for callback
-        ns_deep_sleep();
-    }
+    uint32_t bufferOffset; // This is where the image data starts in jpgBuffer, will be 1 for jpg, 0 for anything else
+    uint32_t length = 0;
+    while (length == 0) {
+        // Start image capture
+        pictureTaken = false;
+        press_jpg_shutter_button(&camera_config);
+        while (pictureTaken == false) {
+            // wait for callback
+            ns_deep_sleep();
+        }
 
-    // Transfer captured image
-    uint8_t bufferOffset; // This is where the image data starts in jpgBuffer, will be 1 for jpg, 0 for anything else
-    uint32_t length = ns_start_dma_read(&camera_config, jpgBuffer, &bufferOffset, JPG_BUFF_SIZE);
+        // Transfer captured image. Returns 0 without starting a DMA if the frame was empty or
+        // too big for jpgBuffer, so dmaComplete would never be set; take another picture instead.
+        length = ns_start_dma_read(&camera_config, jpgBuffer, &bufferOffset, JPG_BUFF_SIZE);
+    }
     while (dmaComplete == false) {
         ns_deep_sleep();
     }
 
     // Do something with the picture!
+    uint8_t *image = jpgBuffer + bufferOffset;
+    uint32_t imageLength = length - bufferOffset;
 }
 ```
 

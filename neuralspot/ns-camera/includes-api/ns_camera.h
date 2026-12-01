@@ -141,22 +141,30 @@ int ns_is_camera_capturing();
  * NOTE: This routine is blocking and will wait for inflight capture.
  * @param cfg
  * @param camBuf Camera buffer to store frame
- * @param buffer_offset JPG images are stored 1 byte offset from start of buffer, so use this to
- * find it
- * @param bufLen Buffer size
- * @return uint32_t
+ * @param buffer_offset Always set. JPG images are stored 1 byte offset from start of buffer, so
+ * use this to find it
+ * @param bufLen Buffer size in bytes
+ * @return uint32_t Number of valid bytes in camBuf after trailing zero padding is removed. The
+ * image is camBuf[*buffer_offset .. return - 1]. Returns 0 and reads nothing into camBuf if no
+ * captured frame is available, or if the camera FIFO length is 0 or the FIFO length plus
+ * *buffer_offset exceeds bufLen.
  */
 uint32_t ns_transfer_picture(
     ns_camera_config_t *cfg, uint8_t *camBuf, uint32_t *buffer_offset, uint32_t bufLen);
 
 /**
  * @brief Start a DMA read of the camera buffer
+ * NOTE: Waits for an in-flight shutter-button capture before starting.
  *
  * @param cfg
  * @param camBuf Buffer to store image
- * @param buffer_offset Returned value of buffer offset
- * @param bufLen Length of buffer
- * @return uint32_t Total size of image in bytes
+ * @param buffer_offset Returned value of buffer offset, always set
+ * @param bufLen Length of buffer in bytes
+ * @return uint32_t Number of bytes the DMA will write to camBuf. Once dmaCompleteCb fires, the
+ * image is camBuf[*buffer_offset .. return - 1]. Returns 0 if no captured frame is available,
+ * if the camera FIFO length is 0 or does not match the captured length, or if the FIFO length
+ * plus *buffer_offset exceeds bufLen. On 0, no DMA is started and dmaCompleteCb will not be
+ * called for this frame.
  */
 uint32_t ns_start_dma_read(
     ns_camera_config_t *cfg, uint8_t *camBuf, uint32_t *buffer_offset, uint32_t bufLen);
@@ -192,8 +200,8 @@ void ns_camera_adjust_settings(int8_t contrast, int8_t brightness, int8_t ev);
  * @brief Chop off trailing zeros from a buffer
  *
  * @param buff JPG buffer
- * @param length Adjusted length after trailing zeros are removed
- * @return uint32_t
+ * @param length Number of valid bytes in buff
+ * @return uint32_t Length with trailing zeros removed, or 0 if length is 0 or all bytes are zero
  */
 uint32_t ns_chop_off_trailing_zeros(uint8_t *buff, uint32_t length);
 
